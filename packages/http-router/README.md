@@ -1,128 +1,155 @@
-# Rocket.Chat HTTP Router
+# @rocket.chat/http-router
 
-This package provides a flexible HTTP routing solution for Rocket.Chat services, built on top of Hono and Express.
+## Overview
 
-## Features
+The `http-router` package is a **type-safe HTTP routing solution** for Rocket.Chat that provides a modern, schema-validated API routing system. It bridges the gap between [Hono](https://hono.dev/) (a modern web framework) and Express.js, while adding comprehensive request/response validation and automatic OpenAPI documentation generation.
 
-- Type-safe route definitions with TypeScript
-- Express compatibility
-- Request validation via JSON Schema
-- Response validation
-- Middleware support
-- Nested routers
-- Strong TypeScript types for request and response objects
+## Key Features
 
-## Installation
+### 🔒 **Type Safety**
+- Full TypeScript support with compile-time type checking
+- Automatic inference of request/response types
+- Type-safe route parameters, query strings, and request bodies
 
-```sh
-yarn add @rocket.chat/http-router
+### ✅ **Schema Validation**
+- Request validation using [AJV](https://ajv.js.org/) schemas
+- Response validation in test/development environments
+- Automatic error responses for invalid requests
+
+### 📚 **Auto-Documentation**
+- Automatic OpenAPI/Swagger documentation generation
+- Route metadata collection for API documentation
+- Tagged routes for organized documentation
+
+### 🚀 **Modern Architecture**
+- Built on top of Hono for performance and modern features
+- Express.js compatibility through custom adapter
+- Middleware support for cross-cutting concerns
+
+## Architecture
+
+```
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   Express.js    │◄──►│  Hono Adapter    │◄──►│   Hono Router   │
+│   Application   │    │  (Bridge)        │    │   (Modern)      │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+                                ▲
+                                │
+                    ┌───────────────────────┐
+                    │   AJV Validation      │
+                    │   • Query params      │
+                    │   • Request body      │
+                    │   • Response schema   │
+                    └───────────────────────┘
 ```
 
-## Usage
+## Core Components
+
+### 1. Router Class (`src/Router.ts`)
+The main routing class that provides:
+
+- **HTTP Methods**: `get()`, `post()`, `put()`, `delete()`
+- **Parameter Parsing**: Query strings, request bodies, URL parameters
+- **Validation**: Schema-based validation for requests and responses
+- **Middleware Support**: Express-style middleware integration
+- **Type Registry**: Automatic collection of route metadata
+
+### 2. Type Definitions (`src/definition.ts`)
+Comprehensive TypeScript definitions including:
+
+- **HTTP Status Codes**: Categorized by type (success, redirect, auth, error)
+- **Request/Response Types**: Fully typed interfaces
+- **Route Options**: Configuration for validation, authentication, licensing
+
+### 3. Express Adapter (`src/middlewares/honoAdapterForExpress.ts`)
+A bridge that enables Hono routes to work seamlessly with Express.js:
+
+- Converts Express requests to Hono format
+- Handles different content types (JSON, form data, streams)
+- Maintains compatibility with existing Express middleware
+
+## Usage Example
 
 ```typescript
 import { Router } from '@rocket.chat/http-router';
-import express from 'express';
 
-// Create a new router
-const api = new Router('api');
+// Create a typed router with base path
+const router = new Router('/api/v1');
 
-// Define routes with typed handlers
-api.get(
-  'users',
-  { 
-    // Request validation options
-    query: {
-      schema: {
-        type: 'object',
-        properties: {
-          limit: { type: 'number' },
-          skip: { type: 'number' }
-        }
-      }
-    },
-    // Response validation
-    response: {
-      '200': {
-        schema: {
-          type: 'object',
-          properties: {
-            users: { type: 'array' },
-            total: { type: 'number' }
-          }
-        }
-      }
-    }
+// Define a GET endpoint with validation
+router.get('users/:id', {
+  // Query parameter validation
+  query: ajvQueryValidator,
+  
+  // Response schema validation
+  response: {
+    200: ajvSuccessValidator,
+    404: ajvErrorValidator
   },
-  // Optional middleware
-  async (c, next) => {
-    console.log('Middleware 1');
-    await next();
-  },
-  // Route handler
-  async (c) => {
-    const { limit, skip } = c.req.valid('query');
-    
-    return {
-      body: { 
-        users: [],
-        total: 0
-      },
-      statusCode: 200
-    };
-  }
-);
-
-// Create an Express app and use the router
-const app = express();
-app.use(api.router);
-```
-
-## Middleware
-
-The router supports middleware functions that can be used for authentication, logging, metrics, and more:
-
-```typescript
-// Authentication middleware
-const authMiddleware = async (c, next) => {
-  const token = c.req.header('Authorization');
-  if (!token) {
-    return {
-      body: { error: 'Unauthorized' },
-      statusCode: 401
-    };
-  }
-  // Set context variables for later use
-  c.set('userId', 'user123');
-  await next();
-};
-
-api.get('protected-route', {}, authMiddleware, async (c) => {
-  const userId = c.get('userId');
+  
+  // Route metadata
+  tags: ['users'],
+  authRequired: true
+}, async (c) => {
+  // Type-safe context with validated params
+  const userId = c.req.param('id');
+  const queryParams = c.get('queryParams');
+  
+  // Return typed response
   return {
-    body: { message: `Hello, ${userId}` },
-    statusCode: 200
+    statusCode: 200,
+    body: { user: await findUser(userId) }
   };
 });
+
+// Use with Express app
+app.use(router.router);
 ```
 
-## Express Integration
+## Integration in Rocket.Chat
 
-This router is designed to work seamlessly with Express applications:
+The http-router package serves as the foundation for Rocket.Chat's API infrastructure:
 
-```typescript
-import express from 'express';
-import { Router } from '@rocket.chat/http-router';
+### 🌐 **REST API**
+- All REST endpoints use this router for consistency
+- Automatic validation ensures data integrity
+- Type safety reduces runtime errors
 
-const app = express();
-const api = new Router('api');
+### 🔌 **Microservices**
+- Individual services can create their own typed routers
+- Easy integration with the main Express application
+- Consistent error handling across services
 
-// Define routes...
+### 📖 **API Documentation**
+- Route metadata is automatically collected
+- OpenAPI documentation generation
+- Consistent API structure documentation
 
-// Use the router with Express
-app.use(api.router);
+## Benefits for Rocket.Chat
 
-app.listen(3000, () => {
-  console.log('Server running on port 3000');
-});
+1. **Developer Experience**: Type safety and auto-completion
+2. **Reliability**: Schema validation prevents invalid data
+3. **Performance**: Hono's efficient routing under the hood
+4. **Maintainability**: Clear separation of concerns
+5. **Documentation**: Automatic API documentation generation
+6. **Testing**: Built-in response validation in test environments
+
+## File Structure
+
 ```
+src/
+├── index.ts                 # Main exports
+├── Router.ts               # Core Router class
+├── definition.ts           # TypeScript type definitions
+└── middlewares/
+    └── honoAdapterForExpress.ts  # Express<->Hono bridge
+```
+
+## Dependencies
+
+- **hono**: Modern web framework for routing
+- **express**: Traditional web framework integration
+- **ajv**: JSON schema validation
+- **qs**: Query string parsing (Express compatibility)
+
+This package represents Rocket.Chat's modern approach to API development, combining the best of both traditional Express.js ecosystem and modern web framework innovations.
